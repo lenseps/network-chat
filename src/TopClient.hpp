@@ -5,7 +5,7 @@
 class TopClient
 {
 private:
-    /* data */
+    Socket _socket;
 public:
     TopClient(/* args */);
     ~TopClient();

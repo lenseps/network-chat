@@ -5,13 +5,14 @@
 class TopServer
 {
 private:
-    /* data */
+    Socket _socket;
 public:
-    TopServer(/* args */);
+    TopServer(AddressFamily af, SocketType st, ProtocolType pt = ProtocolType::Auto);
     ~TopServer();
 };
 
-TopServer::TopServer(/* args */)
+TopServer::TopServer(AddressFamily af, SocketType st, ProtocolType pt = ProtocolType::Auto)
+: _socket(Socket(af, st, pt))
 {
 }
 
