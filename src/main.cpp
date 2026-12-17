@@ -12,26 +12,26 @@ EndPoint point_server{
 
 void server()
 {
-    Lsocket server = Lsocket(AddressFamily::InterNetwork, SocketType::Stream);
+    Socket server = Socket(AddressFamily::InterNetwork, SocketType::Stream);
     std::cout << "bind\n";
-    server.lbind(point_server);
+    server._bind(point_server);
     std::cout << "listen\n";
-    server.llisten(10);
+    server._listen(10);
     std::cout << "While\n";
     while (true)
     {
-        Lsocket client = server.laccept();
-        std::cout << client.lreceive(1024) << '\n';
-        client.lsend("OK");
+        Socket client = server._accept();
+        std::cout << client._receive(1024) << '\n';
+        client._send("OK");
     }
 }
 
 void client()
 {
-    Lsocket client = Lsocket(AddressFamily::InterNetwork, SocketType::Stream);
-    client.lconnect(point_server);
-    client.lsend("test: hello!");
-    std::cout << client.lreceive(1024) << '\n';
+    Socket client = Socket(AddressFamily::InterNetwork, SocketType::Stream);
+    client._connect(point_server);
+    client._send("test: hello!");
+    std::cout << client._receive(1024) << '\n';
 }
 
 int main()
