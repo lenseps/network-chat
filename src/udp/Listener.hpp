@@ -14,54 +14,54 @@
 
 struct ActiveUser
 {
-    std::string Nickname;
-    std::string IP;
-    std::chrono::system_clock::time_point LastSeen;
+    std::string nickname;
+    std::string ip;
+    std::chrono::system_clock::time_point last_seen;
 };
 
-class UdpListener
+class Listener
 {
 public:
     using UserTable = std::unordered_map<std::string, ActiveUser>;
 
-    explicit UdpListener(std::string senderId)
-        : _senderId(std::move(senderId)),
+    explicit Listener(std::string sender_id)
+        : _sender_id(std::move(sender_id)),
           _socket(AddressFamily::InterNetwork, SocketType::Dgram, ProtocolType::Udp)
     {
-        if (_senderId.empty())
+        if (_sender_id.empty())
             throw std::invalid_argument("Sender ID must not be empty");
 
-        const BOOL reuseAddress = TRUE;
+        const BOOL reuse_address = TRUE;
         if (setsockopt(_socket._handle(), SOL_SOCKET, SO_REUSEADDR,
-                       reinterpret_cast<const char *>(&reuseAddress),
-                       sizeof(reuseAddress)) == SOCKET_ERROR)
+                       reinterpret_cast<const char *>(&reuse_address),
+                       sizeof(reuse_address)) == SOCKET_ERROR)
         {
             throw std::runtime_error("Unable to configure UDP listener: " +
                                      std::to_string(WSAGetLastError()));
         }
 
-        _socket._bind({"0.0.0.0", Port});
+        _socket._bind({"0.0.0.0", _port});
 
-        sockaddr_in boundAddress{};
-        int addressLength = sizeof(boundAddress);
-        if (getsockname(_socket._handle(), reinterpret_cast<sockaddr *>(&boundAddress),
-                        &addressLength) == SOCKET_ERROR ||
-            ntohs(boundAddress.sin_port) != Port)
+        sockaddr_in bound_address{};
+        int address_length = sizeof(bound_address);
+        if (getsockname(_socket._handle(), reinterpret_cast<sockaddr *>(&bound_address),
+                        &address_length) == SOCKET_ERROR ||
+            ntohs(bound_address.sin_port) != _port)
         {
             throw std::runtime_error("Unable to bind UDP listener: " +
                                      std::to_string(WSAGetLastError()));
         }
     }
 
-    ~UdpListener()
+    ~Listener()
     {
-        Stop();
+        _stop();
     }
 
-    UdpListener(const UdpListener &) = delete;
-    UdpListener &operator=(const UdpListener &) = delete;
+    Listener(const Listener &) = delete;
+    Listener &operator=(const Listener &) = delete;
 
-    void Start()
+    void _start()
     {
         bool expected = false;
         if (!_running.compare_exchange_strong(expected, true))
@@ -69,7 +69,7 @@ public:
 
         try
         {
-            _worker = std::thread(&UdpListener::Listen, this);
+            _worker = std::thread(&Listener::_listen, this);
         }
         catch (...)
         {
@@ -78,31 +78,31 @@ public:
         }
     }
 
-    void Stop()
+    void _stop()
     {
         _running = false;
         if (_worker.joinable())
             _worker.join();
     }
 
-    UserTable GetUsers() const
+    UserTable _getUsers() const
     {
-        std::lock_guard<std::mutex> lock(_usersMutex);
+        std::lock_guard<std::mutex> lock(_users_mutex);
         return _users;
     }
 
 private:
-    static constexpr int Port = 49500;
-    static constexpr int SelectTimeoutMicroseconds = 200000;
+    static constexpr int _port = 49500;
+    static constexpr int _select_timeout_microseconds = 200000;
 
-    std::string _senderId;
+    std::string _sender_id;
     Socket _socket;
     std::atomic_bool _running{false};
     std::thread _worker;
-    mutable std::mutex _usersMutex;
+    mutable std::mutex _users_mutex;
     UserTable _users;
 
-    void Listen()
+    void _listen()
     {
         char buffer[2048];
 
@@ -112,7 +112,7 @@ private:
             FD_ZERO(&readable);
             FD_SET(_socket._handle(), &readable);
             timeval timeout{};
-            timeout.tv_usec = SelectTimeoutMicroseconds;
+            timeout.tv_usec = _select_timeout_microseconds;
 
             const int ready = select(0, &readable, nullptr, nullptr, &timeout);
             if (ready == 0)
@@ -133,19 +133,19 @@ private:
             if (message.compare(0, sizeof(Prefix) - 1, Prefix) != 0)
                 continue;
 
-            const std::size_t idStart = sizeof(Prefix) - 1;
-            const std::size_t separator = message.find('|', idStart);
-            if (separator == std::string::npos || separator == idStart)
+            const std::size_t id_start = sizeof(Prefix) - 1;
+            const std::size_t separator = message.find('|', id_start);
+            if (separator == std::string::npos || separator == id_start)
                 continue;
 
-            const std::string senderId = message.substr(idStart, separator - idStart);
+            const std::string sender_id = message.substr(id_start, separator - id_start);
             const std::string nickname = message.substr(separator + 1);
-            if (senderId == _senderId || nickname.empty())
+            if (sender_id == _sender_id || nickname.empty())
                 continue;
 
             ActiveUser user{nickname, sender.ip, std::chrono::system_clock::now()};
-            std::lock_guard<std::mutex> lock(_usersMutex);
-            _users[senderId] = std::move(user);
+            std::lock_guard<std::mutex> lock(_users_mutex);
+            _users[sender_id] = std::move(user);
         }
 
         _running = false;

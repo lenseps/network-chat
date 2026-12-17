@@ -11,38 +11,38 @@
 #include <thread>
 #include <utility>
 
-class UdpBroadcaster
+class Broadcaster
 {
 public:
-    UdpBroadcaster(std::string senderId, std::string nickname)
-        : _senderId(std::move(senderId)),
+    Broadcaster(std::string sender_id, std::string nickname)
+        : _sender_id(std::move(sender_id)),
           _nickname(std::move(nickname)),
           _socket(AddressFamily::InterNetwork, SocketType::Dgram, ProtocolType::Udp)
     {
-        if (_senderId.empty())
+        if (_sender_id.empty())
             throw std::invalid_argument("Sender ID must not be empty");
         if (_nickname.empty())
             throw std::invalid_argument("Nickname must not be empty");
 
-        const BOOL enableBroadcast = TRUE;
+        const BOOL enable_broadcast = TRUE;
         if (setsockopt(_socket._handle(), SOL_SOCKET, SO_BROADCAST,
-                       reinterpret_cast<const char *>(&enableBroadcast),
-                       sizeof(enableBroadcast)) == SOCKET_ERROR)
+                       reinterpret_cast<const char *>(&enable_broadcast),
+                       sizeof(enable_broadcast)) == SOCKET_ERROR)
         {
             throw std::runtime_error("Unable to enable UDP broadcast: " +
                                      std::to_string(WSAGetLastError()));
         }
     }
 
-    ~UdpBroadcaster()
+    ~Broadcaster()
     {
-        Stop();
+        _stop();
     }
 
-    UdpBroadcaster(const UdpBroadcaster &) = delete;
-    UdpBroadcaster &operator=(const UdpBroadcaster &) = delete;
+    Broadcaster(const Broadcaster &) = delete;
+    Broadcaster &operator=(const Broadcaster &) = delete;
 
-    void Start()
+    void _start()
     {
         bool expected = false;
         if (!_running.compare_exchange_strong(expected, true))
@@ -50,7 +50,7 @@ public:
 
         try
         {
-            _worker = std::thread(&UdpBroadcaster::Broadcast, this);
+            _worker = std::thread(&Broadcaster::_broadcast, this);
         }
         catch (...)
         {
@@ -59,7 +59,7 @@ public:
         }
     }
 
-    void Stop()
+    void _stop()
     {
         _running = false;
         _condition.notify_all();
@@ -68,21 +68,21 @@ public:
     }
 
 private:
-    static constexpr int Port = 49500;
+    static constexpr int _port = 49500;
 
-    std::string _senderId;
+    std::string _sender_id;
     std::string _nickname;
     Socket _socket;
     std::atomic_bool _running{false};
     std::thread _worker;
-    std::mutex _waitMutex;
+    std::mutex _wait_mutex;
     std::condition_variable _condition;
 
-    void Broadcast()
+    void _broadcast()
     {
-        const std::string message = "HELLO|" + _senderId + "|" + _nickname;
-        const EndPoint destination{"255.255.255.255", Port};
-        std::unique_lock<std::mutex> lock(_waitMutex);
+        const std::string message = "HELLO|" + _sender_id + "|" + _nickname;
+        const EndPoint destination{"255.255.255.255", _port};
+        std::unique_lock<std::mutex> lock(_wait_mutex);
 
         while (_running)
         {
