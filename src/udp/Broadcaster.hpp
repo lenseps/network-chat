@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Socket.hpp"
+#include "../Protocol.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -89,7 +90,8 @@ inline void Broadcaster::_stop()
 
 inline void Broadcaster::_broadcast()
 {
-    const std::string message = "HELLO|" + _sender_id + "|" + _nickname;
+    const TopMessage discovery{TopType::Hello, _sender_id, _nickname, {}};
+    const std::string message = Protocol::serialize(discovery);
     const EndPoint destination{"255.255.255.255", _port};
     std::unique_lock<std::mutex> lock(_wait_mutex);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Socket.hpp"
+#include "../Protocol.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -135,27 +136,20 @@ inline void Listener::_listen()
 
         EndPoint sender{};
         const int received = _socket._receiveFrom(buffer, sizeof(buffer), sender);
-        if (received <= 0)
+        if (received == SOCKET_ERROR)
+            break;
+        if (received == 0)
             continue;
 
-        const std::string message(buffer, received);
-        constexpr char Prefix[] = "HELLO|";
-        if (message.compare(0, sizeof(Prefix) - 1, Prefix) != 0)
+        TopMessage message{};
+        if (!Protocol::deserialize(std::string(buffer, received), message) ||
+            message.type != TopType::Hello ||
+            message.sender_id == _sender_id)
             continue;
 
-        const std::size_t id_start = sizeof(Prefix) - 1;
-        const std::size_t separator = message.find('|', id_start);
-        if (separator == std::string::npos || separator == id_start)
-            continue;
-
-        const std::string sender_id = message.substr(id_start, separator - id_start);
-        const std::string nickname = message.substr(separator + 1);
-        if (sender_id == _sender_id || nickname.empty())
-            continue;
-
-        ActiveUser user{nickname, sender.ip, std::chrono::system_clock::now()};
+        ActiveUser user{message.nickname, sender.ip, std::chrono::system_clock::now()};
         std::lock_guard<std::mutex> lock(_users_mutex);
-        _users[sender_id] = std::move(user);
+        _users[message.sender_id] = std::move(user);
     }
 
     _running = false;
