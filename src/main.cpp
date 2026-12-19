@@ -4,13 +4,35 @@
 
 #include "Protocol.hpp"
 #include "Socket.hpp"
+#include <Windows.h>
+
 #include "tcp/TcpClient.hpp"
 #include "tcp/TcpServer.hpp"
 #include "udp/Broadcaster.hpp"
 #include "udp/Listener.hpp"
 
+void configureConsoleUtf8()
+{
+    DWORD mode = 0;
+    const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    if (input != INVALID_HANDLE_VALUE && GetConsoleMode(input, &mode) &&
+        !SetConsoleCP(CP_UTF8))
+    {
+        std::cerr << "Unable to set UTF-8 console input: " << GetLastError() << '\n';
+    }
+
+    const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (output != INVALID_HANDLE_VALUE && GetConsoleMode(output, &mode) &&
+        !SetConsoleOutputCP(CP_UTF8))
+    {
+        std::cerr << "Unable to set UTF-8 console output: " << GetLastError() << '\n';
+    }
+}
+
 int main()
 {
+    configureConsoleUtf8();
+
     WSADATA ws_data{};
     const int startup_result = WSAStartup(MAKEWORD(2, 2), &ws_data);
     if (startup_result != 0)
