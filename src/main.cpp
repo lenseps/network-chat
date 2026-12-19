@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "Socket.hpp"
+#include "Protocol.hpp"
 
 std::string user_input;
 EndPoint point_server{
@@ -21,8 +22,16 @@ void server()
     while (true)
     {
         Socket client = server._accept();
-        std::cout << client._receive(1024) << '\n';
-        client._send("OK");
+        TopMessage request{};
+        if (!Protocol::deserialize(client._receive(1024), request))
+        {
+            std::cerr << "Received an invalid protocol message\n";
+            continue;
+        }
+
+        std::cout << request.payload << '\n';
+        const TopMessage response{TopType::Ack, "tcp-server", "Server", "OK"};
+        client._send(Protocol::serialize(response));
     }
 }
 
@@ -30,8 +39,16 @@ void client()
 {
     Socket client = Socket(AddressFamily::InterNetwork, SocketType::Stream);
     client._connect(point_server);
-    client._send("test: hello!");
-    std::cout << client._receive(1024) << '\n';
+    const TopMessage request{TopType::Msg, "tcp-client", "Client", "test: hello!"};
+    client._send(Protocol::serialize(request));
+
+    TopMessage response{};
+    if (!Protocol::deserialize(client._receive(1024), response))
+    {
+        std::cerr << "Received an invalid protocol message\n";
+        return;
+    }
+    std::cout << response.payload << '\n';
 }
 
 int main()
