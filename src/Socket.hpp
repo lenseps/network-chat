@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iostream>
 #include <string>
 #include <vector>
 #include <WinSock2.h>
@@ -47,16 +48,20 @@ public:
     Socket(const Socket &) = delete;
     Socket &operator=(const Socket &) = delete;
 
-    void _connect(const std::string &host, int port);
-    void _connect(const EndPoint &ep);
-    void _bind(const EndPoint &ep);
-    void _listen(int backlog);
+    bool _connect(const std::string &host, int port);
+    bool _connect(const EndPoint &ep);
+    bool _bind(const EndPoint &ep);
+    bool _listen(int backlog);
     Socket _accept();
 
     int _send(const char *buf, int len, int flags = 0);
     int _send(const std::string &str);
+    bool _sendAll(const std::string &str);
     int _receive(char *buf, int len, int flags = 0);
     std::string _receive(int max_len);
+    int _waitReadable(int timeout_milliseconds) const;
+    bool _isValid() const { return _socket != INVALID_SOCKET; }
+    void _close();
 
     int _sendTo(const char *buf, int len, const EndPoint &ep, int flags = 0);
     int _sendTo(const std::string &str, const EndPoint &ep);
@@ -71,9 +76,9 @@ Socket::Socket(AddressFamily af, SocketType st, ProtocolType pt)
     _socket = socket(static_cast<int>(af),
                      static_cast<int>(st),
                      static_cast<int>(pt));
-    if (_socket == SOCKET_ERROR)
+    if (_socket == INVALID_SOCKET)
     {
-        std::cout << "error on socket\n";
+        std::cerr << "error on socket: " << WSAGetLastError() << '\n';
     }
 }
 
@@ -81,7 +86,16 @@ Socket::Socket(SOCKET s) : _socket(s) {}
 
 inline Socket::~Socket()
 {
-    closesocket(_socket);
+    _close();
+}
+
+inline void Socket::_close()
+{
+    if (_socket != INVALID_SOCKET)
+    {
+        closesocket(_socket);
+        _socket = INVALID_SOCKET;
+    }
 }
 
 inline sockaddr_in Socket::make_addr(const EndPoint &ep)
@@ -93,35 +107,41 @@ inline sockaddr_in Socket::make_addr(const EndPoint &ep)
     return addr;
 }
 
-inline void Socket::_connect(const std::string &host, int port)
+inline bool Socket::_connect(const std::string &host, int port)
 {
-    _connect(EndPoint{host, port});
+    return _connect(EndPoint{host, port});
 }
 
-inline void Socket::_connect(const EndPoint &ep)
+inline bool Socket::_connect(const EndPoint &ep)
 {
     sockaddr_in addr = make_addr(ep);
     if (connect(_socket, (sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
     {
-        std::cout << "error on connecting: " << WSAGetLastError() << '\n';
+        std::cerr << "error on connecting: " << WSAGetLastError() << '\n';
+        return false;
     }
+    return true;
 }
 
-inline void Socket::_bind(const EndPoint &ep)
+inline bool Socket::_bind(const EndPoint &ep)
 {
     sockaddr_in addr = make_addr(ep);
     if (bind(_socket, (sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
     {
-        std::cout << "error on bind: " << WSAGetLastError() << '\n';
+        std::cerr << "error on bind: " << WSAGetLastError() << '\n';
+        return false;
     }
+    return true;
 }
 
-inline void Socket::_listen(int backlog)
+inline bool Socket::_listen(int backlog)
 {
     if (listen(_socket, backlog) == SOCKET_ERROR)
     {
-        std::cout << "error on listen: " << WSAGetLastError() << '\n';
+        std::cerr << "error on listen: " << WSAGetLastError() << '\n';
+        return false;
     }
+    return true;
 }
 
 inline Socket Socket::_accept()
@@ -144,9 +164,42 @@ inline int Socket::_send(const std::string &str)
     return send(_socket, str.data(), static_cast<int>(str.size()), 0);
 }
 
+inline bool Socket::_sendAll(const std::string &str)
+{
+    std::size_t sent = 0;
+    while (sent < str.size())
+    {
+        const int result = send(_socket, str.data() + sent,
+                                static_cast<int>(str.size() - sent), 0);
+        if (result == SOCKET_ERROR)
+        {
+            std::cerr << "error on send: " << WSAGetLastError() << '\n';
+            return false;
+        }
+        if (result == 0)
+        {
+            std::cerr << "connection closed while sending\n";
+            return false;
+        }
+        sent += static_cast<std::size_t>(result);
+    }
+    return true;
+}
+
 inline int Socket::_receive(char *buf, int len, int flags)
 {
     return recv(_socket, buf, len, flags);
+}
+
+inline int Socket::_waitReadable(int timeout_milliseconds) const
+{
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(_socket, &readable);
+    timeval timeout{};
+    timeout.tv_sec = timeout_milliseconds / 1000;
+    timeout.tv_usec = (timeout_milliseconds % 1000) * 1000;
+    return select(0, &readable, nullptr, nullptr, &timeout);
 }
 
 inline std::string Socket::_receive(int max_len)
