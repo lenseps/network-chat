@@ -4,7 +4,7 @@
 
 После чтения ID и nickname `main()` запускает:
 
-- `Listener::_worker`, созданный в `Listener::_start()`. Он выполняет `_listen()`, ждёт UDP через `select` с timeout 200000 микросекунд и обслуживает таблицу пользователей.
+- `Listener::_worker`, созданный в `Listener::_start()`. Он выполняет `_listen()`, ждёт UDP через `Socket::_waitReadable()` с timeout 200 мс и обслуживает таблицу пользователей.
 - `Broadcaster::_worker`, созданный в `Broadcaster::_start()`. Он выполняет `_broadcast()`, отправляет HELLO и ждёт до трёх секунд на condition variable.
 - `TcpServer::_worker`, создаваемый в `TcpServer::_start()`. Он выполняет `_listen()`, принимает соединения и добавляет их в очередь.
 - Четыре потока из `_client_workers`. Каждый выполняет `_clientWorker()`, забирает сокет из очереди и обслуживает его в `_handleClient()`.

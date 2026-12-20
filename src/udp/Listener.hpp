@@ -38,7 +38,7 @@ public:
 
 private:
     static constexpr int _port = 49500;
-    static constexpr int _select_timeout_microseconds = 200000;
+    static constexpr int _select_timeout_milliseconds = 200;
 
     std::string _sender_id;
     Socket _socket;
@@ -141,13 +141,7 @@ inline void Listener::_listen()
     {
         _removeInactiveUsers();
 
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(_socket._handle(), &readable);
-        timeval timeout{};
-        timeout.tv_usec = _select_timeout_microseconds;
-
-        const int ready = select(0, &readable, nullptr, nullptr, &timeout);
+        const int ready = _socket._waitReadable(_select_timeout_milliseconds);
         if (ready == 0)
             continue;
         if (ready == SOCKET_ERROR)
