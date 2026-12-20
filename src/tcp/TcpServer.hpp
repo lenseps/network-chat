@@ -153,7 +153,7 @@ inline void TcpServer::_handleClient(Socket &client)
             std::cout << message.sender_id << " (" << message.nickname
                       << "): " << message.payload << '\n';
 
-            const TopMessage ack{TopType::Ack, _sender_id, _nickname, "OK"};
+            const TopMessage ack{TopType::Ack, _sender_id, _nickname, {}};
             const std::string response = Protocol::serialize(ack) + '\n';
             if (!client._sendAll(response))
                 return;

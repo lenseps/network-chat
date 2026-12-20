@@ -47,6 +47,7 @@ public:
 
     Socket(const Socket &) = delete;
     Socket &operator=(const Socket &) = delete;
+    Socket(Socket &&other) noexcept;
 
     bool _connect(const std::string &host, int port);
     bool _connect(const EndPoint &ep);
@@ -83,6 +84,11 @@ Socket::Socket(AddressFamily af, SocketType st, ProtocolType pt)
 }
 
 Socket::Socket(SOCKET s) : _socket(s) {}
+
+inline Socket::Socket(Socket &&other) noexcept : _socket(other._socket)
+{
+    other._socket = INVALID_SOCKET;
+}
 
 inline Socket::~Socket()
 {

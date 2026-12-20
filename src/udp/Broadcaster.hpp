@@ -33,6 +33,7 @@ private:
     std::atomic_bool _running{false};
     std::thread _worker;
     std::mutex _wait_mutex;
+    std::mutex _send_mutex;
     std::condition_variable _condition;
 
     void _broadcast();
@@ -82,7 +83,17 @@ inline void Broadcaster::_start()
 
 inline void Broadcaster::_stop()
 {
-    _running = false;
+    {
+        std::lock_guard<std::mutex> lock(_send_mutex);
+        if (_running)
+        {
+            const TopMessage departure{TopType::Bye, _sender_id, _nickname, {}};
+            const std::string message = Protocol::serialize(departure);
+            const EndPoint destination{"255.255.255.255", _port};
+            _socket._sendTo(message, destination);
+            _running = false;
+        }
+    }
     _condition.notify_all();
     if (_worker.joinable())
         _worker.join();
@@ -97,7 +108,12 @@ inline void Broadcaster::_broadcast()
 
     while (_running)
     {
-        _socket._sendTo(message, destination);
+        {
+            std::lock_guard<std::mutex> send_lock(_send_mutex);
+            if (!_running)
+                break;
+            _socket._sendTo(message, destination);
+        }
         _condition.wait_for(lock, std::chrono::seconds(3),
                             [this] { return !_running.load(); });
     }

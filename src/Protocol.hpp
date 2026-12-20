@@ -65,7 +65,17 @@ namespace Protocol
             message.sender_id.find(Delimiter) != std::string::npos ||
             message.nickname.find(Delimiter) != std::string::npos)
             return false;
-        return true;
+
+        switch (message.type)
+        {
+        case TopType::Hello:
+        case TopType::Bye:
+        case TopType::Ack:
+            return message.payload.empty();
+        case TopType::Msg:
+            return !message.payload.empty();
+        }
+        return false;
     }
 
     inline std::string serialize(const TopMessage &message)

@@ -47,6 +47,7 @@ private:
     UserTable _users;
 
     void _listen();
+    void _removeInactiveUsers();
 };
 
 inline Listener::Listener(std::string sender_id)
@@ -113,12 +114,32 @@ inline Listener::UserTable Listener::_getUsers() const
     return _users;
 }
 
+inline void Listener::_removeInactiveUsers()
+{
+    const auto now = std::chrono::system_clock::now();
+    std::lock_guard<std::mutex> lock(_users_mutex);
+    for (auto user = _users.begin(); user != _users.end();)
+    {
+        if (now - user->second.last_seen >
+            std::chrono::seconds(10))
+        {
+            user = _users.erase(user);
+        }
+        else
+        {
+            ++user;
+        }
+    }
+}
+
 inline void Listener::_listen()
 {
     char buffer[2048];
 
     while (_running)
     {
+        _removeInactiveUsers();
+
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(_socket._handle(), &readable);
@@ -143,13 +164,20 @@ inline void Listener::_listen()
 
         TopMessage message{};
         if (!Protocol::deserialize(std::string(buffer, received), message) ||
-            message.type != TopType::Hello ||
             message.sender_id == _sender_id)
             continue;
 
-        ActiveUser user{message.nickname, sender.ip, std::chrono::system_clock::now()};
-        std::lock_guard<std::mutex> lock(_users_mutex);
-        _users[message.sender_id] = std::move(user);
+        if (message.type == TopType::Hello)
+        {
+            ActiveUser user{message.nickname, sender.ip, std::chrono::system_clock::now()};
+            std::lock_guard<std::mutex> lock(_users_mutex);
+            _users[message.sender_id] = std::move(user);
+        }
+        else if (message.type == TopType::Bye)
+        {
+            std::lock_guard<std::mutex> lock(_users_mutex);
+            _users.erase(message.sender_id);
+        }
     }
 
     _running = false;
