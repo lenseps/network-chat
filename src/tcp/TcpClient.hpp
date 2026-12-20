@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Console.hpp"
 #include "../Protocol.hpp"
 #include "../Socket.hpp"
 
@@ -11,7 +12,7 @@
 class TcpClient
 {
 public:
-    TcpClient(std::string ip, int port);
+    TcpClient(std::string ip, int port, std::string expected_sender_id);
 
     bool _sendMessage(const TopMessage &message, TopMessage &ack) const;
 
@@ -20,27 +21,35 @@ private:
 
     std::string _ip;
     int _port;
+    std::string _expected_sender_id;
 };
 
-inline TcpClient::TcpClient(std::string ip, int port)
-    : _ip(std::move(ip)), _port(port)
+inline TcpClient::TcpClient(std::string ip, int port,
+                            std::string expected_sender_id)
+    : _ip(std::move(ip)),
+      _port(port),
+      _expected_sender_id(std::move(expected_sender_id))
 {
-    if (_ip.empty() || _port < 1 || _port > 65535)
-        throw std::invalid_argument("A valid destination IP and port are required");
+    if (_ip.empty() || _port < 1 || _port > 65535 ||
+        _expected_sender_id.empty())
+    {
+        throw std::invalid_argument(
+            "A valid destination IP, port, and expected sender ID are required");
+    }
 }
 
 inline bool TcpClient::_sendMessage(const TopMessage &message, TopMessage &ack) const
 {
     if (message.type != TopType::Msg || !Protocol::validate(message))
     {
-        std::cerr << "Cannot send an invalid MSG\n";
+        Console::write(std::cerr, "Cannot send an invalid MSG\n");
         return false;
     }
 
     std::string request = Protocol::serialize(message);
     if (request.find('\n') != std::string::npos)
     {
-        std::cerr << "TCP messages cannot contain newline characters\n";
+        Console::write(std::cerr, "TCP messages cannot contain newline characters\n");
         return false;
     }
     request += '\n';
@@ -59,37 +68,54 @@ inline bool TcpClient::_sendMessage(const TopMessage &message, TopMessage &ack) 
         const int ready = connection._waitReadable(_ack_timeout_milliseconds);
         if (ready == 0)
         {
-            std::cerr << "Timed out waiting for TCP ACK\n";
+            Console::write(std::cerr, "Timed out waiting for TCP ACK\n");
             return false;
         }
         if (ready == SOCKET_ERROR)
         {
-            std::cerr << "TCP ACK select failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "TCP ACK select failed: ",
+                            WSAGetLastError(), '\n');
             return false;
         }
 
         const int received = connection._receive(buffer, sizeof(buffer));
         if (received == SOCKET_ERROR)
         {
-            std::cerr << "TCP ACK receive failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "TCP ACK receive failed: ",
+                            WSAGetLastError(), '\n');
             return false;
         }
         if (received == 0)
         {
-            std::cerr << "TCP connection closed before ACK\n";
+            Console::write(std::cerr, "TCP connection closed before ACK\n");
             return false;
         }
 
         pending.append(buffer, static_cast<std::size_t>(received));
         const std::size_t newline = pending.find('\n');
         if (newline == std::string::npos)
+        {
+            if (pending.size() > Protocol::MaxWireMessageSize)
+            {
+                Console::write(std::cerr, "TCP ACK exceeds maximum message size\n");
+                return false;
+            }
             continue;
+        }
+
+        if (newline > Protocol::MaxWireMessageSize)
+        {
+            Console::write(std::cerr, "TCP ACK exceeds maximum message size\n");
+            return false;
+        }
 
         TopMessage parsed_ack{};
         if (!Protocol::deserialize(pending.substr(0, newline), parsed_ack) ||
-            parsed_ack.type != TopType::Ack)
+            parsed_ack.type != TopType::Ack ||
+            parsed_ack.sender_id != _expected_sender_id ||
+            !parsed_ack.payload.empty())
         {
-            std::cerr << "Received an invalid TCP ACK\n";
+            Console::write(std::cerr, "Received an invalid or unexpected TCP ACK\n");
             return false;
         }
 

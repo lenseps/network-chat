@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@ namespace Protocol
     constexpr char Prefix[] = "ITTOP";
     constexpr char Version[] = "1";
     constexpr char Delimiter = '|';
+    constexpr std::size_t MaxWireMessageSize = 64 * 1024;
 
     inline const char *typeName(TopType type)
     {

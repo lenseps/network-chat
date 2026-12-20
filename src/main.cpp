@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 
+#include "Console.hpp"
 #include "Protocol.hpp"
 #include "Socket.hpp"
 #include <Windows.h>
@@ -18,14 +19,16 @@ void configureConsoleUtf8()
     if (input != INVALID_HANDLE_VALUE && GetConsoleMode(input, &mode) &&
         !SetConsoleCP(CP_UTF8))
     {
-        std::cerr << "Unable to set UTF-8 console input: " << GetLastError() << '\n';
+        Console::write(std::cerr, "Unable to set UTF-8 console input: ",
+                       GetLastError(), '\n');
     }
 
     const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
     if (output != INVALID_HANDLE_VALUE && GetConsoleMode(output, &mode) &&
         !SetConsoleOutputCP(CP_UTF8))
     {
-        std::cerr << "Unable to set UTF-8 console output: " << GetLastError() << '\n';
+        Console::write(std::cerr, "Unable to set UTF-8 console output: ",
+                       GetLastError(), '\n');
     }
 }
 
@@ -37,7 +40,8 @@ int main()
     const int startup_result = WSAStartup(MAKEWORD(2, 2), &ws_data);
     if (startup_result != 0)
     {
-        std::cerr << "Unable to initialize Winsock: " << startup_result << '\n';
+        Console::write(std::cerr, "Unable to initialize Winsock: ",
+                       startup_result, '\n');
         return 1;
     }
 
@@ -46,14 +50,15 @@ int main()
     {
         std::string sender_id;
         std::string nickname;
-        std::cout << "Sender ID: ";
+        Console::write(std::cout, "Sender ID: ");
         std::getline(std::cin, sender_id);
-        std::cout << "Nickname: ";
+        Console::write(std::cout, "Nickname: ");
         std::getline(std::cin, nickname);
 
         if (!Protocol::validate({TopType::Hello, sender_id, nickname, {}}))
         {
-            std::cerr << "Sender ID and nickname must be non-empty and cannot contain '|'\n";
+            Console::write(std::cerr,
+                           "Sender ID and nickname must be non-empty and cannot contain '|'\n");
             exit_code = 1;
         }
         else
@@ -71,13 +76,16 @@ int main()
             }
             catch (const std::exception &error)
             {
-                std::cerr << "TCP server unavailable: " << error.what()
-                          << "; this instance can send but cannot receive TCP messages\n";
+                Console::write(std::cerr, "TCP server unavailable: ", error.what(),
+                               "; this instance can send but cannot receive TCP messages\n");
             }
 
             std::string command;
-            while (std::cout << "> " && std::getline(std::cin, command))
+            while (true)
             {
+                Console::write(std::cout, "> ");
+                if (!std::getline(std::cin, command))
+                    break;
                 if (command == "/exit")
                     break;
 
@@ -86,14 +94,15 @@ int main()
                     const Listener::UserTable users = listener._getUsers();
                     if (users.empty())
                     {
-                        std::cout << "No users discovered\n";
+                        Console::write(std::cout, "No users discovered\n");
                         continue;
                     }
 
                     for (const auto &entry : users)
                     {
-                        std::cout << entry.first << " (" << entry.second.nickname
-                                  << ") " << entry.second.ip << '\n';
+                        Console::write(std::cout, entry.first, " (",
+                                       entry.second.nickname, ") ",
+                                       entry.second.ip, '\n');
                     }
                     continue;
                 }
@@ -105,7 +114,7 @@ int main()
                         separator == 5 ||
                         separator + 1 == command.size())
                     {
-                        std::cerr << "Usage: /msg <SENDER_ID> <text>\n";
+                        Console::write(std::cerr, "Usage: /msg <SENDER_ID> <text>\n");
                         continue;
                     }
 
@@ -115,21 +124,25 @@ int main()
                     const auto recipient = users.find(recipient_id);
                     if (recipient == users.end())
                     {
-                        std::cerr << "User not found: " << recipient_id << '\n';
+                        Console::write(std::cerr, "User not found: ",
+                                       recipient_id, '\n');
                         continue;
                     }
 
-                    TcpClient client(recipient->second.ip, 49500);
+                    TcpClient client(recipient->second.ip, 49500, recipient_id);
                     TopMessage ack{};
                     const TopMessage message{TopType::Msg, sender_id, nickname, text};
                     if (client._sendMessage(message, ack))
-                        std::cout << "Message delivered to " << recipient->second.nickname << '\n';
+                        Console::write(std::cout, "Message delivered to ",
+                                       recipient->second.nickname, '\n');
                     else
-                        std::cerr << "Failed to send message to " << recipient_id << '\n';
+                        Console::write(std::cerr, "Failed to send message to ",
+                                       recipient_id, '\n');
                     continue;
                 }
 
-                std::cerr << "Commands: /list, /msg <SENDER_ID> <text>, /exit\n";
+                Console::write(std::cerr,
+                               "Commands: /list, /msg <SENDER_ID> <text>, /exit\n");
             }
 
             if (tcp_server)
@@ -140,7 +153,7 @@ int main()
     }
     catch (const std::exception &error)
     {
-        std::cerr << "Network chat failed: " << error.what() << '\n';
+        Console::write(std::cerr, "Network chat failed: ", error.what(), '\n');
         exit_code = 1;
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Console.hpp"
 #include "../Socket.hpp"
 #include "../Protocol.hpp"
 
@@ -151,14 +152,19 @@ inline void Listener::_listen()
             continue;
         if (ready == SOCKET_ERROR)
         {
-            std::cerr << "UDP listener select failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "UDP listener select failed: ",
+                            WSAGetLastError(), '\n');
             break;
         }
 
         EndPoint sender{};
         const int received = _socket._receiveFrom(buffer, sizeof(buffer), sender);
         if (received == SOCKET_ERROR)
+        {
+            if (WSAGetLastError() == WSAEMSGSIZE)
+                continue;
             break;
+        }
         if (received == 0)
             continue;
 

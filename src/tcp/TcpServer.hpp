@@ -1,8 +1,10 @@
 #pragma once
 
+#include "../Console.hpp"
 #include "../Protocol.hpp"
 #include "../Socket.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <iostream>
 #include <stdexcept>
@@ -93,7 +95,8 @@ inline void TcpServer::_listen()
             continue;
         if (ready == SOCKET_ERROR)
         {
-            std::cerr << "TCP server select failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "TCP server select failed: ",
+                            WSAGetLastError(), '\n');
             break;
         }
 
@@ -101,7 +104,7 @@ inline void TcpServer::_listen()
         if (!client._isValid())
         {
             if (_running)
-                std::cerr << "TCP server accept failed\n";
+                Console::write(std::cerr, "TCP server accept failed\n");
             break;
         }
         _handleClient(client);
@@ -122,43 +125,67 @@ inline void TcpServer::_handleClient(Socket &client)
             continue;
         if (ready == SOCKET_ERROR)
         {
-            std::cerr << "TCP client select failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "TCP client select failed: ",
+                            WSAGetLastError(), '\n');
             return;
         }
 
         const int received = client._receive(buffer, sizeof(buffer));
         if (received == SOCKET_ERROR)
         {
-            std::cerr << "TCP client receive failed: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "TCP client receive failed: ",
+                            WSAGetLastError(), '\n');
             return;
         }
         if (received == 0)
-            return;
-
-        pending.append(buffer, static_cast<std::size_t>(received));
-        std::size_t newline = pending.find('\n');
-        while (newline != std::string::npos)
         {
-            const std::string wire_message = pending.substr(0, newline);
-            pending.erase(0, newline + 1);
+            if (!pending.empty())
+                Console::write(std::cerr,
+                               "TCP client closed before completing a message\n");
+            return;
+        }
 
-            TopMessage message{};
-            if (!Protocol::deserialize(wire_message, message) ||
-                message.type != TopType::Msg)
+        const std::size_t received_size = static_cast<std::size_t>(received);
+        std::size_t segment_start = 0;
+        while (segment_start < received_size)
+        {
+            const char *segment_end_ptr = std::find(
+                buffer + segment_start, buffer + received_size, '\n');
+            const bool complete = segment_end_ptr != buffer + received_size;
+            const std::size_t segment_end =
+                static_cast<std::size_t>(segment_end_ptr - buffer);
+            const std::size_t segment_size = segment_end - segment_start;
+
+            if (segment_size > Protocol::MaxWireMessageSize - pending.size())
             {
-                std::cerr << "Received an invalid TCP message\n";
+                Console::write(std::cerr,
+                               "TCP message exceeds maximum size (",
+                               Protocol::MaxWireMessageSize, " bytes)\n");
                 return;
             }
 
-            std::cout << message.sender_id << " (" << message.nickname
-                      << "): " << message.payload << '\n';
+            pending.append(buffer + segment_start, segment_size);
+            if (!complete)
+                break;
+
+            TopMessage message{};
+            if (!Protocol::deserialize(pending, message) ||
+                message.type != TopType::Msg)
+            {
+                Console::write(std::cerr, "Received an invalid TCP message\n");
+                return;
+            }
+
+            Console::write(std::cout, message.sender_id, " (", message.nickname,
+                           "): ", message.payload, '\n');
 
             const TopMessage ack{TopType::Ack, _sender_id, _nickname, {}};
             const std::string response = Protocol::serialize(ack) + '\n';
             if (!client._sendAll(response))
                 return;
 
-            newline = pending.find('\n');
+            pending.clear();
+            segment_start = segment_end + 1;
         }
     }
 }

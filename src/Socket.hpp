@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Console.hpp"
+
 #include <iostream>
 #include <string>
 #include <vector>
@@ -79,7 +81,7 @@ Socket::Socket(AddressFamily af, SocketType st, ProtocolType pt)
                      static_cast<int>(pt));
     if (_socket == INVALID_SOCKET)
     {
-        std::cerr << "error on socket: " << WSAGetLastError() << '\n';
+        Console::write(std::cerr, "error on socket: ", WSAGetLastError(), '\n');
     }
 }
 
@@ -123,7 +125,7 @@ inline bool Socket::_connect(const EndPoint &ep)
     sockaddr_in addr = make_addr(ep);
     if (connect(_socket, (sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
     {
-        std::cerr << "error on connecting: " << WSAGetLastError() << '\n';
+        Console::write(std::cerr, "error on connecting: ", WSAGetLastError(), '\n');
         return false;
     }
     return true;
@@ -134,7 +136,7 @@ inline bool Socket::_bind(const EndPoint &ep)
     sockaddr_in addr = make_addr(ep);
     if (bind(_socket, (sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
     {
-        std::cerr << "error on bind: " << WSAGetLastError() << '\n';
+        Console::write(std::cerr, "error on bind: ", WSAGetLastError(), '\n');
         return false;
     }
     return true;
@@ -144,7 +146,7 @@ inline bool Socket::_listen(int backlog)
 {
     if (listen(_socket, backlog) == SOCKET_ERROR)
     {
-        std::cerr << "error on listen: " << WSAGetLastError() << '\n';
+        Console::write(std::cerr, "error on listen: ", WSAGetLastError(), '\n');
         return false;
     }
     return true;
@@ -155,7 +157,7 @@ inline Socket Socket::_accept()
     SOCKET client = accept(_socket, nullptr, nullptr);
     if (client == INVALID_SOCKET)
     {
-        std::cout << "error on accept: " << WSAGetLastError() << '\n';
+        Console::write(std::cout, "error on accept: ", WSAGetLastError(), '\n');
     }
     return Socket(client);
 }
@@ -179,12 +181,12 @@ inline bool Socket::_sendAll(const std::string &str)
                                 static_cast<int>(str.size() - sent), 0);
         if (result == SOCKET_ERROR)
         {
-            std::cerr << "error on send: " << WSAGetLastError() << '\n';
+            Console::write(std::cerr, "error on send: ", WSAGetLastError(), '\n');
             return false;
         }
         if (result == 0)
         {
-            std::cerr << "connection closed while sending\n";
+            Console::write(std::cerr, "connection closed while sending\n");
             return false;
         }
         sent += static_cast<std::size_t>(result);
@@ -223,7 +225,7 @@ inline int Socket::_sendTo(const char *buf, int len, const EndPoint &ep, int fla
     int n = sendto(_socket, buf, len, flags, (sockaddr *)&addr, sizeof(addr));
     if (n == SOCKET_ERROR)
     {
-        std::cout << "error on sendto: " << WSAGetLastError() << '\n';
+        Console::write(std::cout, "error on sendto: ", WSAGetLastError(), '\n');
     }
     return n;
 }
@@ -240,7 +242,9 @@ inline int Socket::_receiveFrom(char *buf, int len, EndPoint &ep, int flags)
     int n = recvfrom(_socket, buf, len, flags, (sockaddr *)&addr, &addr_len);
     if (n == SOCKET_ERROR)
     {
-        std::cout << "error on recvfrom: " << WSAGetLastError() << '\n';
+        const int error = WSAGetLastError();
+        if (error != WSAEMSGSIZE)
+            Console::write(std::cerr, "error on recvfrom: ", error, '\n');
     }
     else if (n > 0)
     {
