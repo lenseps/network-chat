@@ -6,11 +6,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 class TcpServer
 {
@@ -27,14 +31,26 @@ public:
 private:
     static constexpr int _port = 49500;
     static constexpr int _poll_timeout_milliseconds = 200;
+    static constexpr int _send_timeout_milliseconds = 1000;
+    enum
+    {
+        _client_worker_count = 4,
+        _pending_client_limit = 4
+    };
 
     std::string _sender_id;
     std::string _nickname;
     Socket _socket;
     std::atomic_bool _running{false};
+    std::mutex _lifecycle_mutex;
     std::thread _worker;
+    std::vector<std::thread> _client_workers;
+    std::mutex _clients_mutex;
+    std::condition_variable _clients_condition;
+    std::deque<Socket> _pending_clients;
 
     void _listen();
+    void _clientWorker();
     void _handleClient(Socket &client);
 };
 
@@ -60,6 +76,7 @@ inline TcpServer::~TcpServer()
 
 inline void TcpServer::_start()
 {
+    std::lock_guard<std::mutex> lifecycle_lock(_lifecycle_mutex);
     if (!_socket._isValid())
         throw std::runtime_error("TCP server socket is closed");
 
@@ -69,20 +86,42 @@ inline void TcpServer::_start()
 
     try
     {
+        _client_workers.reserve(_client_worker_count);
+        for (int i = 0; i < _client_worker_count; ++i)
+            _client_workers.emplace_back(&TcpServer::_clientWorker, this);
         _worker = std::thread(&TcpServer::_listen, this);
     }
     catch (...)
     {
         _running = false;
+        _clients_condition.notify_all();
+        for (std::thread &worker : _client_workers)
+        {
+            if (worker.joinable())
+                worker.join();
+        }
+        _client_workers.clear();
         throw;
     }
 }
 
 inline void TcpServer::_stop()
 {
+    std::lock_guard<std::mutex> lifecycle_lock(_lifecycle_mutex);
     _running = false;
+    _clients_condition.notify_all();
     if (_worker.joinable())
         _worker.join();
+    for (std::thread &worker : _client_workers)
+    {
+        if (worker.joinable())
+            worker.join();
+    }
+    _client_workers.clear();
+    {
+        std::lock_guard<std::mutex> lock(_clients_mutex);
+        _pending_clients.clear();
+    }
     _socket._close();
 }
 
@@ -107,10 +146,88 @@ inline void TcpServer::_listen()
                 Console::write(std::cerr, "TCP server accept failed\n");
             break;
         }
-        _handleClient(client);
+
+        const DWORD send_timeout = _send_timeout_milliseconds;
+        if (setsockopt(client._handle(), SOL_SOCKET, SO_SNDTIMEO,
+                       reinterpret_cast<const char *>(&send_timeout),
+                       sizeof(send_timeout)) == SOCKET_ERROR)
+        {
+            Console::write(std::cerr, "Unable to configure TCP client send timeout: ",
+                           WSAGetLastError(), '\n');
+            continue;
+        }
+
+        bool rejected = false;
+        bool queue_failure = false;
+        {
+            std::lock_guard<std::mutex> lock(_clients_mutex);
+            if (!_running || _pending_clients.size() >= _pending_client_limit)
+            {
+                rejected = true;
+            }
+            else
+            {
+                try
+                {
+                    _pending_clients.emplace_back(std::move(client));
+                }
+                catch (const std::exception &)
+                {
+                    rejected = true;
+                    queue_failure = true;
+                }
+            }
+        }
+
+        if (!_running)
+            break;
+        if (rejected)
+        {
+            if (queue_failure)
+            {
+                Console::write(std::cerr,
+                               "Unable to queue TCP client; rejecting connection\n");
+            }
+            else
+            {
+                Console::write(std::cerr,
+                               "TCP client limit reached; rejecting connection\n");
+            }
+            continue;
+        }
+        _clients_condition.notify_one();
     }
 
     _running = false;
+    _clients_condition.notify_all();
+}
+
+inline void TcpServer::_clientWorker()
+{
+    while (true)
+    {
+        std::unique_lock<std::mutex> lock(_clients_mutex);
+        _clients_condition.wait(lock, [this] {
+            return !_running || !_pending_clients.empty();
+        });
+
+        if (!_running)
+            return;
+
+        Socket client(std::move(_pending_clients.front()));
+        _pending_clients.pop_front();
+        lock.unlock();
+
+        try
+        {
+            _handleClient(client);
+        }
+        catch (const std::exception &error)
+        {
+            Console::write(std::cerr, "TCP client handling failed: ",
+                           error.what(), '\n');
+        }
+    }
 }
 
 inline void TcpServer::_handleClient(Socket &client)
