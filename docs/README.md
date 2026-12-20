@@ -18,8 +18,8 @@ Network Chat — консольное LAN-приложение на C++ для �
 - [Потоки и завершение](architecture/threading.md)
 - [Сборка](guides/build.md)
 - [Запуск и команды](guides/usage.md)
-- [Отчёт о тестировании](testing/test-report.md)
-- [Python-тесты и вспомогательный отправитель пакетов](testing/python-tests.md)
+- [Общий отчёт о тестировании](testing/test-report.md)
+- [Python-проверки](testing/python-tests.md)
 - [Проверки ресурсов](testing/resource-check.md)
 - [Перечень скриншотов](screenshots/README.md)
 

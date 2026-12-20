@@ -101,7 +101,11 @@ inline void Socket::_close()
 {
     if (_socket != INVALID_SOCKET)
     {
-        closesocket(_socket);
+        if (closesocket(_socket) == SOCKET_ERROR)
+        {
+            const int error = WSAGetLastError();
+            Console::write(std::cerr, "error on closesocket: ", error, '\n');
+        }
         _socket = INVALID_SOCKET;
     }
 }

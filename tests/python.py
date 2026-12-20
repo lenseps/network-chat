@@ -12,7 +12,9 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
     tcp.settimeout(3)
     try:
         tcp.connect((HOST, PORT))
-        tcp.sendall(b"ITTOP|1|MSG|test|tester|incomplete")
+        incomplete = b"ITTOP|1|MSG|test|tester|incomplete"
+        tcp.sendall(incomplete)
+        tcp.shutdown(socket.SHUT_WR)
         print("TCP sent: incomplete frame (no newline)")
     except OSError as e:
         print("TCP connection error:", e)

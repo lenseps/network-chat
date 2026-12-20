@@ -301,8 +301,7 @@ inline void TcpServer::_handleClient(Socket &client)
             if (!client._sendAll(response))
                 return;
 
-            pending.clear();
-            segment_start = segment_end + 1;
+            return;
         }
     }
 }

@@ -4,7 +4,7 @@
 
 #include "Console.hpp"
 #include "Protocol.hpp"
-#include "Socket.hpp"
+#include "WinsockRuntime.hpp"
 #include <Windows.h>
 
 #include "tcp/TcpClient.hpp"
@@ -36,18 +36,10 @@ int main()
 {
     configureConsoleUtf8();
 
-    WSADATA ws_data{};
-    const int startup_result = WSAStartup(MAKEWORD(2, 2), &ws_data);
-    if (startup_result != 0)
-    {
-        Console::write(std::cerr, "Unable to initialize Winsock: ",
-                       startup_result, '\n');
-        return 1;
-    }
-
     int exit_code = 0;
     try
     {
+        WinsockRuntime winsock;
         std::string sender_id;
         std::string nickname;
         Console::write(std::cout, "Sender ID: ");
@@ -157,6 +149,5 @@ int main()
         exit_code = 1;
     }
 
-    WSACleanup();
     return exit_code;
 }
