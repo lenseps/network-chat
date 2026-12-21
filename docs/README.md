@@ -21,6 +21,5 @@ Network Chat — консольное LAN-приложение на C++ для �
 - [Общий отчёт о тестировании](testing/test-report.md)
 - [Python-проверки](testing/python-tests.md)
 - [Проверки ресурсов](testing/resource-check.md)
-- [Перечень скриншотов](screenshots/README.md)
 
 Исходные изображения находятся в [docs/attachment/](attachment/).
